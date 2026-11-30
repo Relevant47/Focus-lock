@@ -76,12 +76,25 @@ final class BrowserDohPolicyService {
         var backup = loadBackup()
         let backupExisted = !backup.isEmpty || FileManager.default.fileExists(atPath: Self.backupPath.path)
 
-        for target in Self.targets {
-            do {
-                if !backupExisted && backup[target.id] == nil {
+        // Snapshot every target's pre-FocusLock state and persist the backup
+        // BEFORE any writeOff. If we interleaved reads/writes and crashed
+        // between a writeOff and saveBackup, the next apply would observe
+        // our own "off" value during its readCurrent and lock that in as the
+        // user's "original" preference — permanently disabling that browser's
+        // DoH on restore. Writing the backup first means a mid-apply crash
+        // leaves either no backup (next apply re-snapshots cleanly) or a
+        // complete, pre-off backup (next apply skips the snapshot).
+        if !backupExisted {
+            for target in Self.targets {
+                if backup[target.id] == nil {
                     backup[target.id] = readCurrent(target)
                 }
+            }
+            saveBackup(backup)
+        }
 
+        for target in Self.targets {
+            do {
                 if try isAlreadyOff(target) {
                     continue
                 }
@@ -91,10 +104,6 @@ final class BrowserDohPolicyService {
             } catch {
                 fputs("[doh] failed to apply policy \(target.domain): \(error)\n", stderr)
             }
-        }
-
-        if !backupExisted {
-            saveBackup(backup)
         }
     }
 
