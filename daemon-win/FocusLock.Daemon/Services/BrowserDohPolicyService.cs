@@ -73,13 +73,37 @@ public class BrowserDohPolicyService
             Dictionary<string, BackupEntry> backup = LoadBackup();
             bool backupExisted = backup.Count > 0 || File.Exists(_backupPath);
 
+            // Snapshot every key's pre-FocusLock state and persist the backup
+            // BEFORE any WriteOff. If we interleaved reads/writes and crashed
+            // between a WriteOff and SaveBackup, the next Apply would observe
+            // our own "off" value during its ReadCurrent and lock that in as
+            // the user's "original" preference — permanently disabling that
+            // browser's DoH on Restore. Writing the backup first means a
+            // mid-apply crash leaves either no backup (next Apply re-snapshots
+            // cleanly) or a complete, pre-off backup (next Apply skips it).
+            if (!backupExisted)
+            {
+                foreach (var key in Keys)
+                {
+                    if (backup.ContainsKey(key.Id))
+                        continue;
+                    try
+                    {
+                        backup[key.Id] = ReadCurrent(key);
+                    }
+                    catch (Exception ex)
+                    {
+                        _log.LogWarning(ex, "Could not snapshot DoH policy {Path}\\{Name} — treating as unset", key.SubKey, key.ValueName);
+                        backup[key.Id] = new BackupEntry { WasSet = false };
+                    }
+                }
+                SaveBackup(backup);
+            }
+
             foreach (var key in Keys)
             {
                 try
                 {
-                    if (!backupExisted && !backup.ContainsKey(key.Id))
-                        backup[key.Id] = ReadCurrent(key);
-
                     if (IsAlreadyOff(key))
                         continue;
 
@@ -95,9 +119,6 @@ public class BrowserDohPolicyService
                     _log.LogError(ex, "Failed to apply DoH policy {Path}\\{Name}", key.SubKey, key.ValueName);
                 }
             }
-
-            if (!backupExisted)
-                SaveBackup(backup);
         }
     }
 
