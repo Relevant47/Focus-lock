@@ -253,12 +253,12 @@ Read via `get_parent_audit` IPC. The read is gated when a PIN is configured; it 
 
 Blocked domains are written as:
 ```
-# ── FocusLock START ──
+# FocusLock START
 # Managed by FocusLock — do not edit manually
 127.0.0.1 youtube.com
 127.0.0.1 www.youtube.com
 127.0.0.1 m.youtube.com
-# ── FocusLock END ──
+# FocusLock END
 ```
 
 Redirecting to `127.0.0.1` (not `0.0.0.0`) lets the intercept HTTP server
