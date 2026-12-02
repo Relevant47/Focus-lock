@@ -43,8 +43,7 @@ focus-lock/
 ├── daemon-mac/
 │   └── Sources/             Swift daemon (SPM)
 └── installer/
-    ├── windows/             PowerShell + WiX scripts
-    └── macos/               Shell scripts + PKG components
+    └── windows/             PowerShell + WiX scripts
 ```
 
 ---
