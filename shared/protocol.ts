@@ -117,7 +117,12 @@ export type IpcRequest =
   | { type: "usage.query"; payload: UsageQueryPayload }
   | { type: "usage.get_settings" }
   | { type: "usage.set_settings"; payload: UsageSetSettingsPayload }
-  | { type: "usage.clear_all_data" };
+  | { type: "usage.clear_all_data" }
+  // ── Family approval requests (Phase 3.2) ─────────────────────────────────
+  // Standalone types are defined further down; both daemons already handle
+  // these commands. Listed here so `IpcRequest` discriminates the full set.
+  | { type: "request_unblock"; payload: RequestUnblockPayload }
+  | { type: "request_status"; payload: RequestStatusPayload };
 
 /// Sensitive commands accept an optional grace token from a recent verify_parent_pin.
 /// When a parent PIN is configured, the daemon rejects gated commands without a valid token.
@@ -172,6 +177,9 @@ export type IpcResponse =
   // / `request_unblock_result` pattern.
   | { type: "usage_settings"; payload: UsageGetSettingsResult }
   | { type: "usage_query_result"; payload: UsageQueryResult }
+  // ── Family approval requests (Phase 3.2) responses ───────────────────────
+  | { type: "request_unblock_result"; payload: RequestUnblockResult }
+  | { type: "request_status_result"; payload: RequestStatusResult }
   | { type: "error"; message: string; code?: ErrorCode };
 
 export interface ParentAuditEntry {
