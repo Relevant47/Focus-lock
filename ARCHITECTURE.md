@@ -76,6 +76,12 @@ Every message is a single JSON object terminated by `\n`.
 
 ### Commands
 
+`shared/protocol.ts` is the source of truth for the IPC surface (see
+CLAUDE.md). This table mirrors the `IpcRequest` / `IpcResponse` union
+members there — if the two drift, protocol.ts wins.
+
+**Session**
+
 | Command | Payload | Response |
 |---------|---------|----------|
 | `ping` | — | `pong` |
@@ -84,6 +90,11 @@ Every message is a single JSON object terminated by `\n`.
 | `stop_session` | `{ unlockToken? }` | `ok` / `error` |
 | `skip_break` | — | `ok` / `error` |
 | `request_disable_hardcore` | — | `ok` / `error` |
+
+**Profiles, schedules, logs**
+
+| Command | Payload | Response |
+|---------|---------|----------|
 | `get_profiles` | — | `profiles` → `FocusProfile[]` |
 | `save_profile` | `FocusProfile` | `ok` |
 | `delete_profile` | `{ id }` | `ok` |
@@ -92,11 +103,48 @@ Every message is a single JSON object terminated by `\n`.
 | `save_schedule` | `ScheduledSession` | `ok` |
 | `delete_schedule` | `{ id }` | `ok` |
 | `record_block_attempt` | `{ domain?, process? }` | `ok` |
+
+**Settings lock (parent PIN + recovery key)**
+
+| Command | Payload | Response |
+|---------|---------|----------|
 | `set_parent_pin` | `{ pin, oldPin? }` | `ok` / `error` |
 | `verify_parent_pin` | `{ pin }` | `parent_token` / `error` |
 | `change_parent_pin` | `{ oldPin, newPin }` | `ok` / `error` |
 | `clear_parent_pin` | `{ pin }` | `ok` / `error` |
+| `verify_recovery_key` | `{ key }` | `ok` / `error` |
+| `regenerate_recovery_key` | `{ pin, parentToken? }` | `recovery_key` / `error` |
 | `get_parent_audit` | `{ limit?, parentToken? }` | `parent_audit` → `ParentAuditEntry[]` |
+
+**Family controls (Phase 2.3+) — child-side daemon ↔ cloud sync**
+
+| Command | Payload | Response |
+|---------|---------|----------|
+| `family_redeem_code` | `FamilyRedeemPayload` | `family_paired` → `FamilyRedeemResult` |
+| `family_unpair` | `{ parentToken? }` | `ok` / `error` |
+| `family_get_status` | — | `family_status` → `FamilyStatus` |
+| `family_check_environment` | — | `family_environment` → `FamilyEnvironment` |
+| `family_authorize_uninstall` | `{ parentToken? }` | `ok` / `error` |
+| `family_set_firewall_lockdown` | `{ enabled, parentToken? }` | `ok` / `error` |
+
+**Family approval requests (Phase 3.2)**
+
+| Command | Payload | Response |
+|---------|---------|----------|
+| `request_unblock` | `RequestUnblockPayload` | `request_unblock_result` → `RequestUnblockResult` |
+| `request_status` | `{ requestId }` | `request_status_result` → `RequestStatusResult` |
+
+**Usage analytics (Phase 1) — device-local, opt-in; no parent token gate**
+
+| Command | Payload | Response |
+|---------|---------|----------|
+| `usage.enable` | — | `ok` / `error` |
+| `usage.disable` | — | `ok` / `error` |
+| `usage.report_sample` | `UsageReportSamplePayload` | `ok` |
+| `usage.query` | `UsageQueryPayload` | `usage_query_result` → `UsageQueryResult` |
+| `usage.get_settings` | — | `usage_settings` → `UsageGetSettingsResult` |
+| `usage.set_settings` | `UsageSetSettingsPayload` | `ok` |
+| `usage.clear_all_data` | — | `ok` |
 
 ---
 
