@@ -14,6 +14,8 @@ No schema change. No new endpoints. Worker is backwards-compatible with v1.4.0 c
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-07-31
+
 ### Added — Usage analytics (opt-in, local-only)
 
 FocusLock can now show you a per-app breakdown of your foreground time,
