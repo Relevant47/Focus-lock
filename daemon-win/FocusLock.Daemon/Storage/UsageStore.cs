@@ -99,8 +99,18 @@ public sealed class UsageStore : IDisposable
     /// <summary>
     /// Range query. Aggregates across all <c>user_sid</c> values so a
     /// multi-user machine returns a single row per (day, bundle_id) — Phase 2
-    /// UI does not segment by SID. <paramref name="topN"/> caps rows;
-    /// <paramref name="includeApps"/> restricts to those bundle_ids.
+    /// UI does not segment by SID. <paramref name="includeApps"/> restricts
+    /// to those bundle_ids.
+    /// <para>
+    /// <paramref name="topN"/> means "the top-N bundle_ids by total seconds
+    /// across the range", NOT "the top-N (day, bundle_id) rows". A naive
+    /// <c>LIMIT topN</c> on the grouped result would, for a 7-day range
+    /// with N=5, return only 5 rows out of up to 35 — the five highest
+    /// single-day totals of any app — so weekly/monthly charts showed
+    /// empty bars for the rest of each top app's days (see issue #652).
+    /// We restrict with a subquery that picks the top-N apps first and
+    /// then returns every row for those apps in the range.
+    /// </para>
     /// </summary>
     public List<UsageQueryRow> QueryRange(string startDate, string endDate, int? topN, string[]? includeApps)
     {
@@ -116,6 +126,7 @@ public sealed class UsageStore : IDisposable
         cmd.Parameters.AddWithValue("@start", startDate);
         cmd.Parameters.AddWithValue("@end",   endDate);
 
+        string? includeInClause = null;
         if (includeApps != null && includeApps.Length > 0)
         {
             var names = new List<string>(includeApps.Length);
@@ -125,12 +136,22 @@ public sealed class UsageStore : IDisposable
                 names.Add(p);
                 cmd.Parameters.AddWithValue(p, includeApps[i]);
             }
-            sql.Append(" AND bundle_id IN (").Append(string.Join(",", names)).Append(')');
+            includeInClause = string.Join(",", names);
+            sql.Append(" AND bundle_id IN (").Append(includeInClause).Append(')');
         }
 
-        sql.Append(" GROUP BY day, bundle_id ORDER BY seconds DESC, day ASC, bundle_id ASC");
         if (topN.HasValue && topN.Value > 0)
-            sql.Append(" LIMIT ").Append(topN.Value); // int, not user string — safe
+        {
+            sql.Append(" AND bundle_id IN (SELECT bundle_id FROM usage_samples ")
+               .Append("WHERE day >= @start AND day <= @end");
+            if (includeInClause != null)
+                sql.Append(" AND bundle_id IN (").Append(includeInClause).Append(')');
+            sql.Append(" GROUP BY bundle_id ORDER BY SUM(seconds) DESC LIMIT ")
+               .Append(topN.Value) // int, not user string — safe
+               .Append(')');
+        }
+
+        sql.Append(" GROUP BY day, bundle_id ORDER BY day ASC, seconds DESC, bundle_id ASC");
 
         cmd.CommandText = sql.ToString();
 

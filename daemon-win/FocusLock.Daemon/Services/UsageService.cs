@@ -237,20 +237,18 @@ public sealed class UsageService : IDisposable
 
             int? otherTotal = null;
             // Roll-up only when top_n truncated AND include_apps did not filter
-            // (per docs/usage-analytics-schema.md §2.5).
+            // (per docs/usage-analytics-schema.md §2.5). `rows` now holds every
+            // (day, bundle_id) for the top-N apps, so the roll-up is simply
+            // (total seconds in range) minus (seconds in rows) — avoiding the
+            // old (day|bundle) key set that incorrectly treated out-of-top-N
+            // days of top-N apps as "other".
             if (!hasFilter && payload.TopN.HasValue && payload.TopN.Value > 0)
             {
                 var all = _store.QueryRange(payload.StartDate, payload.EndDate, topN: null, includeApps: null);
-                if (all.Count > rows.Count)
-                {
-                    var taken = new HashSet<string>(rows.Count);
-                    foreach (var r in rows) taken.Add(r.Day + "|" + r.BundleId);
-                    int sum = 0;
-                    foreach (var r in all)
-                        if (!taken.Contains(r.Day + "|" + r.BundleId))
-                            sum += r.Seconds;
-                    otherTotal = sum;
-                }
+                int allSum  = 0; foreach (var r in all)  allSum  += r.Seconds;
+                int rowsSum = 0; foreach (var r in rows) rowsSum += r.Seconds;
+                if (allSum > rowsSum)
+                    otherTotal = allSum - rowsSum;
             }
 
             return new UsageQueryResult { Rows = rows, OtherAppsTotalSeconds = otherTotal };
