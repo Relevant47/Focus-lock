@@ -130,6 +130,15 @@ final class UsageDB {
     /// Aggregates over user_sid inside the range. On macOS user_sid is always '',
     /// so this is a no-op collapse; on Windows one machine can serve multiple SIDs
     /// so the SUM keeps the query portable.
+    ///
+    /// `topN` means "the top-N bundle_ids by total seconds across the range",
+    /// NOT "the top-N (day, bundle_id) rows". A naive `LIMIT topN` on the
+    /// grouped result would, for a 7-day range with N=5, return only 5 rows
+    /// out of up to 35 (one per day per app) — the five highest single-day
+    /// totals of any app — so weekly/monthly charts showed empty bars for
+    /// the rest of each top app's days (see issue #652). We restrict with a
+    /// subquery that picks the top-N apps first and then returns every row
+    /// for those apps in the range.
     func queryRange(startDate: String, endDate: String,
                     topN: Int?, includeApps: [String]?) throws -> [UsageQueryRow] {
         var sql = """
@@ -144,8 +153,18 @@ final class UsageDB {
             sql += " AND bundle_id IN (\(placeholders))"
             binds.append(contentsOf: apps)
         }
-        sql += " GROUP BY day, bundle_id ORDER BY s DESC"
-        if let n = topN, n > 0 { sql += " LIMIT \(n)" }
+        if let n = topN, n > 0 {
+            sql += " AND bundle_id IN (SELECT bundle_id FROM usage_samples WHERE day BETWEEN ? AND ?"
+            binds.append(startDate)
+            binds.append(endDate)
+            if let apps = includeApps, !apps.isEmpty {
+                let placeholders = Array(repeating: "?", count: apps.count).joined(separator: ",")
+                sql += " AND bundle_id IN (\(placeholders))"
+                binds.append(contentsOf: apps)
+            }
+            sql += " GROUP BY bundle_id ORDER BY SUM(seconds) DESC LIMIT \(n))"
+        }
+        sql += " GROUP BY day, bundle_id ORDER BY day ASC, s DESC"
 
         var rows: [UsageQueryRow] = []
         try withPrepared(sql, label: "queryRange") { stmt in

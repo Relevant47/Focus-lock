@@ -83,7 +83,9 @@ public sealed class UsageStoreTests : IDisposable
         Assert.Contains(justOneDay, r => r.BundleId == "code.exe");
         Assert.Contains(justOneDay, r => r.BundleId == "slack.exe");
 
-        // topN = 1 across the full range: highest-seconds row wins.
+        // topN = 1 across the full range: highest-total-seconds APP wins, and
+        // every row for that app in the range is returned (code.exe totals
+        // 200s and appears on one day, so one row).
         var topOne = store.QueryRange("2026-07-18", "2026-07-20", topN: 1, includeApps: null);
         Assert.Single(topOne);
         Assert.Equal("code.exe", topOne[0].BundleId);
@@ -92,6 +94,42 @@ public sealed class UsageStoreTests : IDisposable
         var chromeOnly = store.QueryRange("2026-07-18", "2026-07-20", topN: null, includeApps: new[] { "chrome.exe" });
         Assert.Equal(2, chromeOnly.Count);
         Assert.All(chromeOnly, r => Assert.Equal("chrome.exe", r.BundleId));
+    }
+
+    [Fact]
+    public void QueryRange_TopN_ReturnsEveryDayForEachTopApp()
+    {
+        // Regression for #652: topN must scope to top-N bundle_ids (by total
+        // seconds across range), not top-N (day, bundle_id) rows. Chrome runs
+        // 3h/day and Slack 1h/day for 7 days. With topN=2 we expect 14 rows
+        // (2 apps × 7 days), not 2 rows.
+        using var store = NewStore();
+        store.RunMigrations();
+
+        var days = new[]
+        {
+            "2026-07-20", "2026-07-21", "2026-07-22", "2026-07-23",
+            "2026-07-24", "2026-07-25", "2026-07-26",
+        };
+        foreach (var d in days)
+        {
+            store.UpsertSample(d, "", "chrome.exe", "Chrome", 10800, 10800, 0); // 3h/day
+            store.UpsertSample(d, "", "slack.exe",  "Slack",   3600,  3600, 0); // 1h/day
+            store.UpsertSample(d, "", "notepad.exe","Notepad",   60,    60, 0); // noise
+        }
+
+        var rows = store.QueryRange(days[0], days[^1], topN: 2, includeApps: null);
+        // 2 top apps × 7 days = 14 rows (notepad excluded).
+        Assert.Equal(14, rows.Count);
+        var distinctApps = rows.Select(r => r.BundleId).Distinct().ToList();
+        Assert.Equal(2, distinctApps.Count);
+        Assert.Contains("chrome.exe", distinctApps);
+        Assert.Contains("slack.exe",  distinctApps);
+        // Every day is represented for each top app.
+        var chromeDays = rows.Where(r => r.BundleId == "chrome.exe").Select(r => r.Day).Distinct().Count();
+        var slackDays  = rows.Where(r => r.BundleId == "slack.exe" ).Select(r => r.Day).Distinct().Count();
+        Assert.Equal(7, chromeDays);
+        Assert.Equal(7, slackDays);
     }
 
     [Fact]
