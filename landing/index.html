@@ -2340,6 +2340,34 @@
   </div>
 </div>
 
+<!-- ── macOS download modal ── -->
+<div class="dl-overlay" id="dl-overlay-mac">
+  <div class="dl-modal" role="dialog" aria-modal="true" aria-labelledby="dl-modal-mac-title">
+    <div class="dl-modal-header">
+      <span class="dl-modal-title" id="dl-modal-mac-title">Download FocusLock for macOS</span>
+      <button class="dl-modal-close" id="dl-modal-mac-close" aria-label="Close">✕</button>
+    </div>
+    <p class="dl-modal-sub">Which Mac do you have? Apple menu &rarr; About This Mac shows the chip.</p>
+    <div class="dl-arch-list">
+      <button class="dl-arch-btn recommended" data-mac-arch="arm64">
+        <span class="dl-arch-icon">🍎</span>
+        <div>
+          <div class="dl-arch-name">Apple Silicon <span class="dl-badge">Recommended</span></div>
+          <div class="dl-arch-desc">M1, M2, M3, M4 — every Mac made from late 2020 onward</div>
+        </div>
+      </button>
+      <button class="dl-arch-btn" data-mac-arch="x64">
+        <span class="dl-arch-icon">💻</span>
+        <div>
+          <div class="dl-arch-name">Intel</div>
+          <div class="dl-arch-desc">Older Macs with an Intel chip (pre-2020)</div>
+        </div>
+      </button>
+    </div>
+    <div class="dl-modal-status" id="dl-status-mac"></div>
+  </div>
+</div>
+
 <!-- ── Post-download install-help modal ── -->
 <div class="ih-overlay" id="ih-overlay" role="dialog" aria-modal="true" aria-labelledby="ih-title">
   <div class="ih-modal">
@@ -2769,23 +2797,49 @@
     }
   }
 
-  async function triggerMacDownload(btn) {
-    const orig = btn.style.cssText;
-    btn.style.opacity = '.6';
-    btn.style.pointerEvents = 'none';
+  // ── Mac download modal ──
+  const dlOverlayMac = document.getElementById('dl-overlay-mac');
+  const dlStatusMac = document.getElementById('dl-status-mac');
+
+  function openMacModal() {
+    dlOverlayMac.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    dlStatusMac.className = 'dl-modal-status';
+    dlStatusMac.textContent = '';
+    dlOverlayMac.querySelectorAll('.dl-arch-btn').forEach(b => { b.disabled = false; });
+  }
+
+  function closeMacModal() {
+    dlOverlayMac.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  document.getElementById('dl-modal-mac-close').addEventListener('click', closeMacModal);
+  dlOverlayMac.addEventListener('click', e => { if (e.target === dlOverlayMac) closeMacModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMacModal(); });
+
+  dlOverlayMac.querySelectorAll('.dl-arch-btn').forEach(btn => {
+    btn.addEventListener('click', () => triggerMacDownload(btn.dataset.macArch));
+  });
+
+  async function triggerMacDownload(arch) {
+    dlOverlayMac.querySelectorAll('.dl-arch-btn').forEach(b => { b.disabled = true; });
+    dlStatusMac.className = 'dl-modal-status show';
+    dlStatusMac.textContent = 'Preparing download…';
     try {
-      const resp = await fetch('/api/download?os=mac');
+      const resp = await fetch(`/api/download?os=mac&arch=${encodeURIComponent(arch)}`);
       const data = await resp.json();
       const url = data.ok && data.url
         ? data.url
         : 'https://github.com/Relevant47/Focus-lock/releases/latest';
+      dlStatusMac.textContent = 'Download starting…';
       startBrowserDownload(url);
+      closeMacModal();
       openInstallHelp('mac', data && data.sha256);
     } catch {
       startBrowserDownload('https://github.com/Relevant47/Focus-lock/releases/latest');
+      closeMacModal();
       openInstallHelp('mac');
-    } finally {
-      btn.style.cssText = orig;
     }
   }
 
@@ -2807,7 +2861,7 @@
     if (!btn) return;
     e.preventDefault();
     if (btn.dataset.dl === 'win') openWinModal();
-    else if (btn.dataset.dl === 'mac') triggerMacDownload(btn);
+    else if (btn.dataset.dl === 'mac') openMacModal();
   });
 
   // ── Install-help modal ────────────────────────────────────────────────
