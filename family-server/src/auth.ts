@@ -23,6 +23,10 @@ import {
 const SESSION_TTL_SECONDS = 30 * 24 * 3600;        // 30 days
 const RESET_TOKEN_TTL_SECONDS = 60 * 60;           // 1 hour to redeem a reset link
 const MIN_PASSWORD_LENGTH = 8;
+// Upper bound caps PBKDF2 CPU amplification: a multi-megabyte password would
+// otherwise run 100k SHA-256 iterations over the full payload in the Worker.
+// 128 is well beyond any real passphrase.
+const MAX_PASSWORD_LENGTH = 128;
 
 interface AuthBody { email?: unknown; password?: unknown }
 interface ResetRequestBody  { email?: unknown }
@@ -160,6 +164,9 @@ export async function resetConfirm(req: Request, env: Env): Promise<Response> {
   }
   if (body.newPassword.length < MIN_PASSWORD_LENGTH) {
     return badRequest(`password must be at least ${MIN_PASSWORD_LENGTH} characters`);
+  }
+  if (body.newPassword.length > MAX_PASSWORD_LENGTH) {
+    return badRequest(`password must be at most ${MAX_PASSWORD_LENGTH} characters`);
   }
   const verified = await verifyJwt(body.token, env.JWT_SECRET);
   if (!verified || verified.payload.kind !== 'reset' || typeof verified.payload.sub !== 'string') {
