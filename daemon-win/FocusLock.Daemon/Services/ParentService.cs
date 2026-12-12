@@ -30,6 +30,13 @@ public sealed class ParentService
     private const int Pbkdf2Iterations = 200_000;
     private const int SaltBytes = 16;
     private const int HashBytes = 32;
+    /// <summary>
+    /// Cap PIN/recovery-key input length before PBKDF2 (200k iters) runs.
+    /// The daemon's pipe is accessible to any local user, so an oversized PIN
+    /// would otherwise burn CPU for seconds per attempt. 1024 chars is far
+    /// beyond any human-entered PIN or the 19-char recovery key.
+    /// </summary>
+    private const int MaxPinLength = 1024;
 
     private readonly ILogger<ParentService> _log;
     private readonly ParentAuditService _audit;
@@ -85,6 +92,10 @@ public sealed class ParentService
     {
         if (string.IsNullOrWhiteSpace(newPin))
             return ("PIN cannot be empty", null, false, null);
+        if (newPin.Length > MaxPinLength)
+            return ("PIN is too long", ErrorCode.ParentPinInvalid, false, null);
+        if (oldPin != null && oldPin.Length > MaxPinLength)
+            return ("Existing PIN is too long", ErrorCode.ParentPinInvalid, false, null);
 
         bool isChange;
         string? newRecoveryKey = null;
@@ -136,6 +147,8 @@ public sealed class ParentService
     /// <summary>Regenerates the recovery key. Requires the current PIN. Invalidates any previously-displayed key.</summary>
     public (string Error, ErrorCode? Code, bool Success, string? RecoveryKey) RegenerateRecoveryKey(string pin)
     {
+        if (pin != null && pin.Length > MaxPinLength)
+            return ("PIN is too long", ErrorCode.ParentPinInvalid, false, null);
         lock (_lock)
         {
             if (_cred == null) return ("Parent controls are not configured", null, false, null);
@@ -167,6 +180,8 @@ public sealed class ParentService
     public (string Error, ErrorCode? Code, bool Success) VerifyRecoveryKey(string providedKey)
     {
         if (string.IsNullOrWhiteSpace(providedKey)) return ("Recovery key required", null, false);
+        if (providedKey.Length > MaxPinLength)
+            return ("Recovery key is too long", ErrorCode.RecoveryKeyInvalid, false);
         string? auditEvent = null;
         (string, ErrorCode?, bool) result;
 
@@ -240,6 +255,8 @@ public sealed class ParentService
     /// <summary>Verifies a PIN and returns a signed grace token on success.</summary>
     public (string Error, ErrorCode? Code, string? Token, DateTime ExpiresAt) VerifyPin(string pin)
     {
+        if (pin != null && pin.Length > MaxPinLength)
+            return ("PIN is too long", ErrorCode.ParentPinInvalid, null, default);
         string? auditEvent = null;
         var result = ((string Error, ErrorCode? Code, string? Token, DateTime ExpiresAt))default;
 
@@ -279,6 +296,8 @@ public sealed class ParentService
     /// <summary>Clears the parent PIN. Requires the current PIN.</summary>
     public (string Error, ErrorCode? Code, bool Success) ClearPin(string pin)
     {
+        if (pin != null && pin.Length > MaxPinLength)
+            return ("PIN is too long", ErrorCode.ParentPinInvalid, false);
         lock (_lock)
         {
             if (_cred == null) return (string.Empty, null, true);
