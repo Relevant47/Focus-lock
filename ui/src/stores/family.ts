@@ -203,9 +203,11 @@ export const useFamily = create<Store>((set, get) => ({
     } catch (e) {
       if (e instanceof FamilyApiError && e.status === 409) {
         // Already resolved by another path — refresh notifications so the card
-        // updates with the new status.
+        // updates with the new status. Not a user-visible failure.
         await get().loadNotifications();
-      } else { console.warn('approveRequest failed', id, e); }
+        return;
+      }
+      throw e;
     }
   },
 
@@ -218,7 +220,9 @@ export const useFamily = create<Store>((set, get) => ({
     } catch (e) {
       if (e instanceof FamilyApiError && e.status === 409) {
         await get().loadNotifications();
-      } else { console.warn('denyRequest failed', id, e); }
+        return;
+      }
+      throw e;
     }
   },
 
