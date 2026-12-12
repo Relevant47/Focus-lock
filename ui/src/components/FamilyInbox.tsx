@@ -3,7 +3,7 @@ import { useFamily } from '../stores/family';
 import { Icon } from './Icons';
 import { Pill } from './ui';
 import { cn } from '../lib/cn';
-import type { ApprovalRequest, Notification } from '../lib/familyApi';
+import { FamilyApiError, type ApprovalRequest, type Notification } from '../lib/familyApi';
 
 const POLL_INTERVAL_MS = 60_000;
 
@@ -125,6 +125,7 @@ function ApprovalRequestCard({ notification, request, onMarkRead }: {
   const approveRequest = useFamily(s => s.approveRequest);
   const denyRequest    = useFamily(s => s.denyRequest);
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
+  const [err, setErr]  = useState<string | null>(null);
 
   const expiresAt = request?.expiresAt ?? null;
   const secondsLeft = useCountdown(expiresAt);
@@ -133,14 +134,24 @@ function ApprovalRequestCard({ notification, request, onMarkRead }: {
   async function approve() {
     if (busy) return;
     setBusy('approve');
-    try { await approveRequest(request!.id); onMarkRead(); }
-    finally { setBusy(null); }
+    setErr(null);
+    try {
+      await approveRequest(request!.id);
+      onMarkRead();
+    } catch (e) {
+      setErr(errText(e, 'approve'));
+    } finally { setBusy(null); }
   }
   async function deny() {
     if (busy) return;
     setBusy('deny');
-    try { await denyRequest(request!.id); onMarkRead(); }
-    finally { setBusy(null); }
+    setErr(null);
+    try {
+      await denyRequest(request!.id);
+      onMarkRead();
+    } catch (e) {
+      setErr(errText(e, 'deny'));
+    } finally { setBusy(null); }
   }
 
   if (!request) {
@@ -172,6 +183,7 @@ function ApprovalRequestCard({ notification, request, onMarkRead }: {
               {busy === 'deny' ? 'Working…' : 'Deny'}
             </button>
           </div>
+          {err && <p className="text-xs text-danger mt-2">{err}</p>}
         </>
       )}
       {request.status === 'approved' && (
@@ -202,4 +214,12 @@ function fmtCountdown(s: number): string {
   const m = Math.floor(s / 60);
   const r = s % 60;
   return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function errText(e: unknown, action: 'approve' | 'deny'): string {
+  if (e instanceof FamilyApiError) {
+    if (e.status === 0) return `Couldn't ${action} — offline or server unreachable.`;
+    return `Couldn't ${action} — ${e.message}`;
+  }
+  return `Couldn't ${action} — unexpected error. Try again.`;
 }
