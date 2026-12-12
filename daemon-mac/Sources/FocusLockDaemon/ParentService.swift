@@ -16,6 +16,11 @@ final class ParentService {
     private static let pbkdf2Iterations: UInt32 = 200_000
     private static let saltBytes = 16
     private static let hashBytes = 32
+    /// Cap PIN/recovery-key input length before PBKDF2 (200k iters) is invoked.
+    /// The socket is 0666 so any local user can reach this path — an oversized
+    /// PIN would otherwise burn CPU for seconds per attempt. 1024 bytes is far
+    /// beyond any human-entered PIN or the 19-char recovery key.
+    private static let maxPinBytes = 1024
 
     private static let stateDir = URL(fileURLWithPath: "/Library/Application Support/FocusLock")
     private static let credPath = stateDir.appendingPathComponent("parent.cred")
@@ -77,6 +82,12 @@ final class ParentService {
     /// it is never returned again.
     func setPin(_ newPin: String, oldPin: String?) -> PinOutcome {
         if newPin.isEmpty { return PinOutcome(error: "PIN cannot be empty", code: nil, success: false, recoveryKey: nil) }
+        if newPin.utf8.count > Self.maxPinBytes {
+            return PinOutcome(error: "PIN is too long", code: ParentErrorCode.pinInvalid, success: false, recoveryKey: nil)
+        }
+        if let supplied = oldPin, supplied.utf8.count > Self.maxPinBytes {
+            return PinOutcome(error: "Existing PIN is too long", code: ParentErrorCode.pinInvalid, success: false, recoveryKey: nil)
+        }
 
         var isChange = false
         var newRecoveryKey: String? = nil
@@ -127,7 +138,10 @@ final class ParentService {
 
     /// Regenerates the recovery key. Requires the current PIN. Invalidates any previously-displayed key.
     func regenerateRecoveryKey(pin: String) -> PinOutcome {
-        lock.withLock {
+        if pin.utf8.count > Self.maxPinBytes {
+            return PinOutcome(error: "PIN is too long", code: ParentErrorCode.pinInvalid, success: false, recoveryKey: nil)
+        }
+        return lock.withLock {
             guard let existing = cred else {
                 return PinOutcome(error: "Parent controls are not configured", code: nil, success: false, recoveryKey: nil)
             }
@@ -160,6 +174,9 @@ final class ParentService {
     func verifyRecoveryKey(_ providedKey: String) -> Outcome {
         if providedKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return Outcome(error: "Recovery key required", code: nil, success: false)
+        }
+        if providedKey.utf8.count > Self.maxPinBytes {
+            return Outcome(error: "Recovery key is too long", code: ParentErrorCode.recoveryKeyInvalid, success: false)
         }
         var auditEvent: String? = nil
         var cleared = false
@@ -220,6 +237,9 @@ final class ParentService {
 
     /// Verifies a PIN and returns a signed grace token on success.
     func verifyPin(_ pin: String) -> VerifyOutcome {
+        if pin.utf8.count > Self.maxPinBytes {
+            return VerifyOutcome(error: "PIN is too long", code: ParentErrorCode.pinInvalid, token: nil, expiresAt: nil)
+        }
         var auditEvent: String?
         let result: VerifyOutcome = lock.withLock {
             guard let existing = cred else {
@@ -252,6 +272,9 @@ final class ParentService {
 
     /// Clears the parent PIN. Requires the current PIN.
     func clearPin(_ pin: String) -> Outcome {
+        if pin.utf8.count > Self.maxPinBytes {
+            return Outcome(error: "PIN is too long", code: ParentErrorCode.pinInvalid, success: false)
+        }
         var pinWasSet = false
         let result: Outcome = lock.withLock {
             guard let existing = cred else { return Outcome(error: "", code: nil, success: true) }
