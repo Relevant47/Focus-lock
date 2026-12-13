@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useDaemon } from '../stores/daemon';
+import { useDaemon, useSessionActive } from '../stores/daemon';
 import { Icon } from '../components/Icons';
 import type { UsageQueryRow } from '../types';
 
@@ -28,12 +28,36 @@ function fmtHm(seconds: number): string {
   return rem === 0 ? `${h}h` : `${h}h ${rem}m`;
 }
 
+// Re-query interval while the card is mounted. The tracker samples once a
+// minute, so 5 minutes is enough to keep "Today's usage" roughly live
+// without hammering the daemon's SQLite.
+const REFRESH_MS = 5 * 60 * 1000;
+
 export default function DashboardUsageCard() {
   const usageTracking = useDaemon(s => s.usageTracking);
   const queryUsage = useDaemon(s => s.queryUsage);
+  const sessionActive = useSessionActive();
 
   const [rows, setRows] = useState<UsageQueryRow[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+
+  // Periodic refresh while the card is mounted.
+  useEffect(() => {
+    if (!usageTracking.enabled) return;
+    const t = window.setInterval(() => setRefreshTick(n => n + 1), REFRESH_MS);
+    return () => window.clearInterval(t);
+  }, [usageTracking.enabled]);
+
+  // Also refresh on the leading edge of a session ending, so the user sees
+  // the just-finished session reflected in today's totals.
+  const prevSessionActiveRef = useRef(sessionActive);
+  useEffect(() => {
+    if (prevSessionActiveRef.current && !sessionActive) {
+      setRefreshTick(n => n + 1);
+    }
+    prevSessionActiveRef.current = sessionActive;
+  }, [sessionActive]);
 
   useEffect(() => {
     if (!usageTracking.enabled) return;
@@ -48,7 +72,7 @@ export default function DashboardUsageCard() {
     })
       .then(res => setRows(res.rows))
       .catch(e => setErr(e instanceof Error ? e.message : 'Query failed'));
-  }, [usageTracking.enabled, queryUsage]);
+  }, [usageTracking.enabled, queryUsage, refreshTick]);
 
   if (!usageTracking.enabled) {
     return (
