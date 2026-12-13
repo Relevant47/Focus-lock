@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useDaemon } from '../stores/daemon';
@@ -155,9 +155,18 @@ function UninstallAuthorizationButton({ authorize }: { authorize: () => Promise<
 }
 
 function useCooldownTimer(isoString: string | null | undefined) {
-  if (!isoString) return null;
-  const until = new Date(isoString).getTime();
-  const diff = Math.max(0, until - Date.now());
+  // Real hook: tick every second so the "Xh Ym remaining" readout and the
+  // progress bar visibly count down instead of only refreshing when some
+  // unrelated state change re-renders the Settings page.
+  const target = useMemo(() => (isoString ? new Date(isoString).getTime() : 0), [isoString]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!target) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [target]);
+  if (!target) return null;
+  const diff = Math.max(0, target - now);
   return { h: Math.floor(diff / 3600000), m: Math.floor((diff % 3600000) / 60000), elapsed: diff === 0, diff };
 }
 
